@@ -11,7 +11,7 @@ jobs:
           set -euo pipefail
           APP=Payload/StandPrime.app
           mkdir -p $APP/www
-          cat game_1 game_2 game_3 game_4 game_5 game_6 > $APP/www/index.html
+       cat game_1* game_2 game_3 game_4 game_5 game_6 > $APP/www/index.html
           curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js -o $APP/www/three.min.js
           sed -i '' 's#https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js#three.min.js#' $APP/www/index.html
 
