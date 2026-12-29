@@ -1,0 +1,107 @@
+name: Build IPA
+on:
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -euo pipefail
+          APP=Payload/StandPrime.app
+          mkdir -p $APP/www
+          cat game_1 game_2 game_3 game_4 game_5 game_6 > $APP/www/index.html
+          curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js -o $APP/www/three.min.js
+          sed -i '' 's#https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js#three.min.js#' $APP/www/index.html
+
+          cat > App.swift <<'SWIFT'
+          import UIKit
+          import WebKit
+          import AVFoundation
+
+          final class Files: NSObject, WKURLSchemeHandler {
+            func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+              let url = task.request.url!
+              let name = url.lastPathComponent
+              let file = Bundle.main.resourceURL!.appendingPathComponent("www/" + name)
+              guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
+                task.didFailWithError(URLError(.fileDoesNotExist)); return
+              }
+              let type = name.hasSuffix(".js") ? "text/javascript" : "text/html"
+              let headers = ["Content-Type": type + "; charset=utf-8", "Content-Length": String(data.count)]
+              task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
+              task.didReceive(data)
+              task.didFinish()
+            }
+            func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+          }
+
+          final class GameController: UIViewController, WKNavigationDelegate {
+            override var prefersStatusBarHidden: Bool { true }
+            override var prefersHomeIndicatorAutoHidden: Bool { true }
+            override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
+            override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
+
+            override func loadView() {
+              let config = WKWebViewConfiguration()
+              config.setURLSchemeHandler(Files(), forURLScheme: "app")
+              config.allowsInlineMediaPlayback = true
+              config.mediaTypesRequiringUserActionForPlayback = []
+              let web = WKWebView(frame: .zero, configuration: config)
+              web.navigationDelegate = self
+              web.isOpaque = false
+              web.backgroundColor = .black
+              web.scrollView.isScrollEnabled = false
+              web.scrollView.contentInsetAdjustmentBehavior = .never
+              web.load(URLRequest(url: URL(string: "app://game/index.html")!))
+              view = web
+            }
+            func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+          }
+
+          @main
+          final class AppDelegate: UIResponder, UIApplicationDelegate {
+            var window: UIWindow?
+            func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+              try? AVAudioSession.sharedInstance().setCategory(.playback)
+              app.isIdleTimerDisabled = true
+              window = UIWindow(frame: UIScreen.main.bounds)
+              window?.rootViewController = GameController()
+              window?.makeKeyAndVisible()
+              return true
+            }
+          }
+          SWIFT
+
+          cat > $APP/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>com.standprime.game</string>
+            <key>CFBundleName</key><string>StandPrime</string>
+            <key>CFBundleDisplayName</key><string>StandPrime</string>
+            <key>CFBundleExecutable</key><string>StandPrime</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>69.0</string>
+            <key>CFBundleVersion</key><string>69</string>
+            <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+            <key>MinimumOSVersion</key><string>15.0</string>
+            <key>LSRequiresIPhoneOS</key><true/>
+            <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+            <key>UILaunchScreen</key><dict/>
+            <key>UIRequiresFullScreen</key><true/>
+            <key>UISupportedInterfaceOrientations</key><array>
+              <string>UIInterfaceOrientationLandscapeLeft</string>
+              <string>UIInterfaceOrientationLandscapeRight</string>
+            </array>
+          </dict></plist>
+          PLIST
+
+          xcrun --sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios15.0 App.swift -o $APP/StandPrime
+          zip -qr StandPrime.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StandPrime-ipa
+          path: StandPrime.ipa
+
